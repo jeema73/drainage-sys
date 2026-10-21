@@ -41,32 +41,36 @@
     return { level: "none", ecDev: "-", phDev: "-", supEc: "-", supPh: "-", statusText: "기준없음", statusColor: "#888", ratio: null, ratioColor: "#999", targetRate: null };
   }
 
-  function zoneCompare(a, b) {
-    const ax = String(a.zoneName || "");
-    const bx = String(b.zoneName || "");
-    const aIsNum = /^[0-9]/.test(ax);
-    const bIsNum = /^[0-9]/.test(bx);
-    if (aIsNum && !bIsNum) return -1;
-    if (!aIsNum && bIsNum) return 1;
-    if (aIsNum && bIsNum) {
-      const aNumMatch = ax.match(/(\d+)/);
-      const bNumMatch = bx.match(/(\d+)/);
-      if (aNumMatch && bNumMatch) {
-        const aNum = parseInt(aNumMatch[1], 10);
-        const bNum = parseInt(bNumMatch[1], 10);
-        if (aNum !== bNum) return aNum - bNum;
-      }
+  function zoneNameCompare(aName, bName) {
+    const a = String(aName || "").trim();
+    const b = String(bName || "").trim();
+
+    // 1. 일반 구역 우선, '육묘' 구역은 뒤로 배치
+    const aIsNursery = a.includes("육") ? 1 : 0;
+    const bIsNursery = b.includes("육") ? 1 : 0;
+    if (aIsNursery !== bIsNursery) return aIsNursery - bIsNursery;
+
+    // 2. 구역명 내 숫자 추출 (자연 숫자 정렬: 1, 2, ... 9, 10 ...)
+    const aMatch = a.match(/\d+/);
+    const bMatch = b.match(/\d+/);
+    const aNum = aMatch ? parseInt(aMatch[0], 10) : null;
+    const bNum = bMatch ? parseInt(bMatch[0], 10) : null;
+
+    if (aNum !== null && bNum !== null) {
+      if (aNum !== bNum) return aNum - bNum;
+    } else if (aNum !== null && bNum === null) {
+      return -1;
+    } else if (aNum === null && bNum !== null) {
+      return 1;
     }
-    return ax.localeCompare(bx, "ko");
+
+    return a.localeCompare(b, "ko", { numeric: true });
   }
 
-  function zoneNameCompare(aName, bName) {
-    const a = String(aName || "");
-    const b = String(bName || "");
-    const aNursery = a.includes("육") ? 1 : 0;
-    const bNursery = b.includes("육") ? 1 : 0;
-    if (aNursery !== bNursery) return aNursery - bNursery;
-    return zoneCompare({ zoneName: a }, { zoneName: b });
+  function zoneCompare(a, b) {
+    const ax = String(a.zoneName || a.name || "");
+    const bx = String(b.zoneName || b.name || "");
+    return zoneNameCompare(ax, bx);
   }
 
   // ✅ 실시간 배액율 & 급액량 계산 미리보기
@@ -214,10 +218,14 @@
       }
 
       list.sort((a, b) => {
-        const dtA = `${a.measureDate} ${a.measureTime || ""}`;
-        const dtB = `${b.measureDate} ${b.measureTime || ""}`;
-        if (dtA !== dtB) return dtB.localeCompare(dtA);
-        return zoneNameCompare(a.zoneName, b.zoneName);
+        const dA = a.measureDate || "";
+        const dB = b.measureDate || "";
+        if (dA !== dB) return dB.localeCompare(dA);
+        const zComp = zoneNameCompare(a.zoneName, b.zoneName);
+        if (zComp !== 0) return zComp;
+        const tA = a.measureTime || "";
+        const tB = b.measureTime || "";
+        return tA.localeCompare(tB);
       });
 
       lastRecords = list;
@@ -256,6 +264,24 @@
       const fEc = window.formatEc || ((v) => (v != null && v !== "" && !isNaN(v) ? parseFloat(v).toFixed(2) : "-"));
       const fPh = window.formatPh || ((v) => (v != null && v !== "" && !isNaN(v) ? parseFloat(v).toFixed(2) : "-"));
 
+      let actionBtnsHtml = "";
+      if (apprOk) {
+        // 매니저 & 최고관리자: 수정, 승인/승인취소, 삭제 모두 표시 및 동작
+        actionBtnsHtml = `
+          <button class="btn-sm btn-primary" onclick="editRec('${r.id}')">수정</button>
+          <button class="btn-sm btn-secondary" onclick="toggleApprove('${r.id}', ${isApproved})">${isApproved ? "승인취소" : "승인"}</button>
+          <button class="btn-sm btn-danger" onclick="deleteRec('${r.id}')">삭제</button>
+        `;
+      } else if (editOk) {
+        // 근로자: 수정 버튼만 표시
+        actionBtnsHtml = `
+          <button class="btn-sm btn-primary" onclick="editRec('${r.id}')">수정</button>
+        `;
+      } else {
+        // 게스트: 아무 버튼도 표시하지 않음
+        actionBtnsHtml = `<span style="color:#aaa; font-size:11px;">-</span>`;
+      }
+
       return `<tr ${rowClass}>
         <td>${r.measureDate || "-"}</td>
         <td>${r.measureTime || "-"}</td>
@@ -273,9 +299,7 @@
         <td>${ratioCell}</td>
         <td style="color:${st.statusColor}; font-weight:bold;">${st.statusText}</td>
         <td class="action-btns">
-          <button class="btn-sm btn-primary" onclick="editRec('${r.id}')" ${editOk ? "" : "disabled"}>수정</button>
-          <button class="btn-sm btn-secondary" onclick="toggleApprove('${r.id}', ${isApproved})" ${apprOk ? "" : "disabled"}>${isApproved ? "승인취소" : "승인"}</button>
-          <button class="btn-sm btn-danger" onclick="deleteRec('${r.id}')" ${apprOk ? "" : "disabled"}>삭제</button>
+          ${actionBtnsHtml}
         </td>
       </tr>`;
     }).join("");
@@ -487,6 +511,11 @@
     const auth = window.checkAuth ? window.checkAuth() : null;
     if (!auth) return;
     userRole = window.normalizeRole ? window.normalizeRole(auth.userRole) : auth.userRole;
+
+    if (!canEdit()) {
+      const formCard = document.getElementById("recordFormCard");
+      if (formCard) formCard.style.display = "none";
+    }
 
     bindEvents();
 
