@@ -190,13 +190,14 @@
     testStatus[aiId] = { text: "⏳ 확인중", class: "status-testing" };
     renderList();
 
-    const isGroq = (ai.modelName || "").includes("llama");
-    const isOpenAI = (ai.modelName || "").includes("gpt");
+    // ai-report.js 와 동일한 기준: 호출주소에 googleapis 가 있으면 Gemini 방식, 아니면 OpenAI 호환 방식
+    const endpoint = (ai.apiEndpoint || DEFAULT_ENDPOINT).trim();
+    const isGemini = endpoint.includes("generativelanguage.googleapis.com");
 
     try {
-      if (isGroq || isOpenAI) {
-        const url = isGroq ? "https://api.groq.com/openai/v1/chat/completions" : "https://api.openai.com/v1/chat/completions";
-        const res = await fetch(url, {
+      if (!isGemini) {
+        const base = endpoint.endsWith("/") ? endpoint : endpoint + "/";
+        const res = await fetch(base + "chat/completions", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -205,7 +206,7 @@
           body: JSON.stringify({
             model: ai.modelName,
             messages: [{ role: "user", content: "ping" }],
-            max_tokens: 5
+            max_tokens: 16
           })
         });
         if (res.ok) {
