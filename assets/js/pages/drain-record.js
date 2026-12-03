@@ -271,10 +271,10 @@
           <button class="btn-sm btn-danger" onclick="deleteRec('${r.id}')">삭제</button>
         `;
       } else if (editOk) {
-        // 근로자: 수정 버튼만 표시
-        actionBtnsHtml = `
-          <button class="btn-sm btn-primary" onclick="editRec('${r.id}')">수정</button>
-        `;
+        // 근로자: 미승인 기록만 수정 가능 (승인된 기록은 잠김)
+        actionBtnsHtml = isApproved
+          ? `<span style="color:#2e7d32; font-size:11px;">🔒 승인됨</span>`
+          : `<button class="btn-sm btn-primary" onclick="editRec('${r.id}')">수정</button>`;
       } else {
         // 게스트: 아무 버튼도 표시하지 않음
         actionBtnsHtml = `<span style="color:#aaa; font-size:11px;">-</span>`;
@@ -399,6 +399,7 @@
     if (!canEdit()) return alert("수정 권한이 없습니다.");
     const r = lastRecords.find((x) => x.id === id);
     if (!r) return;
+    if (r.approved === true && !canApprove()) return alert("승인된 기록은 매니저·최고관리자만 수정할 수 있습니다.");
 
     document.getElementById("editId").value = id;
     document.getElementById("measureDate").value = r.measureDate || "";

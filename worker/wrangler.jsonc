@@ -1,0 +1,13 @@
+{
+  // 배액 시스템 보안 API 서버 (로그인 · 계정관리 · AI 호출)
+  // 배포: worker 폴더에서  npx wrangler deploy
+  // 비밀값: npx wrangler secret put FIREBASE_SERVICE_ACCOUNT  (Firebase 서비스계정 JSON 전체)
+  "name": "drainage-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "vars": {
+    // 이 주소에서 온 요청만 허용 (쉼표로 구분)
+    "ALLOWED_ORIGINS": "https://drainage-sys.jeema73.workers.dev,http://localhost:8080,http://localhost:8082"
+  }
+}

@@ -1,0 +1,15 @@
+# 백업 파일(데이터 포함)은 GitHub에 올리지 않음
+backups/
+
+# 🔐 Firebase 서비스계정 키 (절대 GitHub에 올리면 안 됨)
+*firebase-adminsdk*.json
+*service-account*.json
+*serviceAccount*.json
+
+# Cloudflare Worker 로컬 파일
+worker/.wrangler/
+worker/.dev.vars
+node_modules/
+
+# Claude 로컬 설정
+.claude/

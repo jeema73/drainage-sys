@@ -1,0 +1,72 @@
+rules_version = '2';
+
+// =====================================================================
+// 배액 관리 시스템 · Firestore 보안 규칙
+// ---------------------------------------------------------------------
+// 적용: Firebase 콘솔 → Firestore Database → 규칙(Rules) 탭에 이 파일 전체를 붙여넣고 [게시]
+// 권한(role)은 보안 서버(Worker)가 로그인 때 발급한 토큰에 들어있음:
+//   admin(최고관리자) · manager(매니저) · worker(공공근로자) · guest(게스트)
+// =====================================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function role() {
+      return request.auth != null ? request.auth.token.get('role', '') : '';
+    }
+    function isMember()  { return role() in ['admin', 'manager', 'worker', 'guest']; }
+    function isWorker()  { return role() in ['admin', 'manager', 'worker']; }
+    function isManager() { return role() in ['admin', 'manager']; }
+
+    // 🔒 계정(비밀번호 해시) · AI 엔진(API 키): 브라우저 접근 완전 차단 — 보안 서버만 사용
+    match /accounts/{id}   { allow read, write: if false; }
+    match /ai_engines/{id} { allow read, write: if false; }
+
+    // 🤖 AI 분석 결과: 최고관리자·매니저
+    match /ai_analysis_logs/{id} {
+      allow read, write: if isManager();
+    }
+
+    // 📝 배액 기록
+    //  - 보기: 로그인한 모든 계정
+    //  - 등록: 근로자 이상 (등록 시 미승인 상태여야 함)
+    //  - 수정: 매니저 이상은 모두 / 근로자는 미승인 기록만, 승인 항목은 못 바꿈
+    //  - 삭제: 매니저 이상
+    match /drain_records/{id} {
+      allow read: if isMember();
+      allow create: if isManager()
+        || (isWorker() && request.resource.data.get('approved', false) == false);
+      allow update: if isManager()
+        || (isWorker()
+            && resource.data.get('approved', false) != true
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['approved', 'approvedAt']));
+      allow delete: if isManager();
+    }
+
+    // ⚙️ 기준·구역·급액셋팅·농장설정: 보기는 모든 계정, 수정은 매니저 이상
+    match /zones/{id} {
+      allow read: if isMember();
+      allow write: if isManager();
+    }
+    match /supply_standards/{id} {
+      allow read: if isMember();
+      allow write: if isManager();
+    }
+    match /supply_settings/{id} {
+      allow read: if isMember();
+      allow write: if isManager();
+    }
+    match /settings/{id} {
+      allow read: if isMember();
+      allow write: if isManager();
+    }
+    match /farm_settings_history/{id} {
+      allow read: if isMember();
+      allow write: if isManager();
+    }
+
+    // 그 외 모든 경로는 차단
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

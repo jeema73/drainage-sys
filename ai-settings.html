@@ -15,7 +15,7 @@
         <div class="container" id="adminArea" style="display:none;">
           <div class="page-top-bar">
             <h2 style="text-align:left; margin:0;">🔧 AI분석설정</h2>
-            <p style="margin:0; font-size:10.5px; color:#666;">AI 분석 모델을 등록하고 관리할 수 있습니다.</p>
+            <p style="margin:0; font-size:10.5px; color:#666;">AI 분석 모델을 등록하고 관리할 수 있습니다. 🔐 API 키는 보안 서버에만 저장되며 화면·브라우저로 다시 내려오지 않습니다.</p>
           </div>
           <!-- ✅ AI 등록/수정 폼 -->
           <div class="card daily-input-box">
@@ -57,7 +57,7 @@
               </select>
               <!-- ✅ 3행: API 키 -->
               <label>API 키 *</label>
-              <input type="password" id="apiKey" placeholder="API 키 입력" class="full">
+              <input type="password" id="apiKey" placeholder="API 키 입력" class="full" autocomplete="off">
               <!-- ✅ 4행: 추가 사항 -->
               <label>추가 사항</label>
               <textarea id="etcInfo" class="full" placeholder="참고사항 등 입력"></textarea>

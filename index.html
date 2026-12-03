@@ -271,7 +271,6 @@
   });
 
   async function doLogin() {
-    console.log("👉 로그인 버튼 클릭됨!");
     const id = document.getElementById("loginId").value.trim();
     const pw = document.getElementById("loginPw").value;
     const errBox = document.getElementById("errMsg");
@@ -297,58 +296,16 @@
     saveIdPreference(id);
 
     try {
-      const { collection, query, where, getDocs } = await import("https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js");
-      const db = typeof window.initFirebaseIfNeeded === "function" 
-        ? await window.initFirebaseIfNeeded()
-        : null;
-      if (!db) throw new Error("Firebase 데이터베이스 연결 실패");
-      let found = null;
-
-      // ✅ 모든 계정을 DB에서 조회 (admin 포함)
-      const q = query(collection(db, "accounts"), where("userId", "==", id));
-      const snap = await getDocs(q);
-      
-      if (snap.empty) {
-        errBox.textContent = "등록되지 않은 아이디입니다.";
-        errBox.style.display = "block";
-        loginBtn.disabled = false;
-        loginBtn.textContent = "🔐 로그인";
-        return;
-      }
-
-      snap.forEach(doc => {
-        const d = doc.data();
-        if (d.userPw === pw) {
-          found = { ...d, id: doc.id };
-        }
-      });
-
-      if (found) {
-        console.log("✅ 로그인 성공:", found.userId, "/", found.userRole);
-        
-        // ✅ 정보 저장
-        localStorage.setItem("user", JSON.stringify({ 
-          id: found.id || "", 
-          userId: found.userId, 
-          userName: found.userName 
-        }));
-        localStorage.setItem("userRole", found.userRole);
-        
-        loading.style.display = "block";
-        // ✅ 대시보드로 이동
-        setTimeout(() => {
-          console.log("➡️ 대시보드로 이동합니다...");
-          window.location.replace("dashboard.html");
-        }, 800);
-        return;
-      } else {
-        errBox.textContent = "비밀번호가 일치하지 않습니다.";
-        errBox.style.display = "block";
-      }
+      // 🔐 보안 서버에서 아이디/비밀번호 확인 → Firebase 로그인 (비밀번호는 서버에서만 확인)
+      await window.signInWithServer(id, pw);
+      document.getElementById("loginPw").value = "";
+      loading.style.display = "block";
+      setTimeout(() => window.location.replace("dashboard.html"), 500);
+      return;
     } catch (e) {
-      errBox.textContent = "오류: " + e.message;
+      errBox.textContent = e.message || "로그인에 실패했습니다.";
       errBox.style.display = "block";
-      console.error("❌ 오류:", e);
+      console.error("❌ 로그인 오류:", e.message);
     }
 
     loginBtn.disabled = false;

@@ -18,6 +18,10 @@
 
   const FIREBASE_APP_URL = `https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}/firebase-app.js`;
   const FIRESTORE_URL = `https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}/firebase-firestore.js`;
+  const FIREBASE_AUTH_URL = `https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}/firebase-auth.js`;
+
+  // 🔐 보안 API 서버 (로그인 · 계정관리 · AI) — worker/ 폴더의 Cloudflare Worker
+  const API_BASE = "https://drainage-api.jeema73.workers.dev";
 
   // ==========================================================
   // ✅ 캐시 및 기본 설정
@@ -53,7 +57,7 @@
     { href: "dashboard.html", icon: "📊", text: "대시보드", role: "all" },
     { href: "drain-record.html", icon: "📝", text: "배액기록", role: "all" },
     { href: "analysis-report.html", icon: "📈", text: "분석리포트", role: "all" },
-    { href: "ai-report.html", icon: "🤖", text: "AI분석리포트", role: "all" },
+    { href: "ai-report.html", icon: "🤖", text: "AI분석리포트", role: "admin,manager" },
     { href: "print-page.html", icon: "🖨️", text: "인쇄/CSV", role: "all" },
     { divider: true },
     { href: "supply-standard.html", icon: "⚙️", text: "급액기준등록", role: "admin,manager" },
@@ -65,8 +69,8 @@
     { 
       href: "control-system.html", 
       icon: "🎛️", 
-      text: "복합환경제어기", 
-      role: "all", 
+      text: "복합환경제어기",
+      role: "admin,manager",
       isHighlight: true,
       badge: "LIVE"
     }
@@ -451,22 +455,43 @@
     });
   }
 
-  window.logout = function logout(event) {
+  function clearLocalSession() {
+    localStorage.removeItem("user");
+    localStorage.removeItem("userRole");
+    removeCache(FARM_CACHE_KEY);
+    removeCache(WEATHER_CACHE_KEY);
+  }
+
+  window.logout = async function logout(event) {
     if (event && typeof event.preventDefault === "function") {
       event.preventDefault();
     }
     if (confirm("로그아웃 하시겠습니까?")) {
-      localStorage.removeItem("user");
-      localStorage.removeItem("userRole");
-      removeCache(FARM_CACHE_KEY);
-      removeCache(WEATHER_CACHE_KEY);
+      try {
+        const auth = await getFirebaseAuth();
+        const authModule = await importAuthModule();
+        if (auth) await authModule.signOut(auth);
+      } catch (e) {
+        console.warn("로그아웃 처리 중 오류:", e);
+      }
+      clearLocalSession();
       location.href = "index.html";
     }
   };
 
   // ==========================================================
-  // ✅ Firebase / Firestore 단일화
+  // ✅ Firebase / Firestore / Auth 단일화
   // ==========================================================
+  let firebaseApp = null;
+  let authModule = null;
+  let authInstance = null;
+  let authReadyPromise = null;
+
+  function isLoginPage() {
+    const p = location.pathname;
+    return p === "/" || p.endsWith("/index.html") || p.endsWith("/index");
+  }
+
   async function importFirestoreModule() {
     if (!firestoreModule) {
       firestoreModule = await import(FIRESTORE_URL);
@@ -474,17 +499,78 @@
     return firestoreModule;
   }
 
+  async function importAuthModule() {
+    if (!authModule) {
+      authModule = await import(FIREBASE_AUTH_URL);
+    }
+    return authModule;
+  }
+
+  async function getFirebaseApp() {
+    if (firebaseApp) return firebaseApp;
+    const appModule = await import(FIREBASE_APP_URL);
+    const existingApps = typeof appModule.getApps === "function" ? appModule.getApps() : [];
+    firebaseApp = existingApps.length ? existingApps[0] : appModule.initializeApp(FIREBASE_CONFIG);
+    return firebaseApp;
+  }
+
+  async function getFirebaseAuth() {
+    if (authInstance) return authInstance;
+    const app = await getFirebaseApp();
+    const mod = await importAuthModule();
+    authInstance = mod.getAuth(app);
+    return authInstance;
+  }
+
+  // 🔐 로그인 세션 확인 — 실제 권한은 Firebase 로그인 토큰(role)으로 판단
+  //    (브라우저 저장값은 화면 표시용이며, 토큰과 다르면 토큰 기준으로 바로잡음)
+  function ensureAuthSession() {
+    if (authReadyPromise) return authReadyPromise;
+    authReadyPromise = (async () => {
+      const auth = await getFirebaseAuth();
+      await auth.authStateReady();
+      const user = auth.currentUser;
+
+      if (!user) {
+        if (!isLoginPage()) {
+          clearLocalSession();
+          location.replace("index.html");
+        }
+        return null;
+      }
+
+      const tokenResult = await user.getIdTokenResult();
+      const role = normalizeRole(tokenResult.claims.role);
+      const storedRole = normalizeRole(localStorage.getItem("userRole"));
+      const storedUser = safeJsonParse(localStorage.getItem("user"), null);
+      const tokenUser = {
+        id: user.uid,
+        userId: tokenResult.claims.userId || "",
+        userName: tokenResult.claims.userName || tokenResult.claims.userId || ""
+      };
+
+      if (!isLoginPage() && (role !== storedRole || !storedUser || storedUser.userId !== tokenUser.userId)) {
+        localStorage.setItem("user", JSON.stringify(tokenUser));
+        localStorage.setItem("userRole", role);
+        location.reload();
+        return null;
+      }
+      return user;
+    })();
+    return authReadyPromise;
+  }
+
   async function initFirebaseIfNeeded() {
     if (db) return db;
     try {
-      const appModule = await import(FIREBASE_APP_URL);
+      const app = await getFirebaseApp();
       const fireModule = await importFirestoreModule();
-      const existingApps =
-        typeof appModule.getApps === "function" ? appModule.getApps() : [];
 
-      const app = existingApps.length
-        ? existingApps[0]
-        : appModule.initializeApp(FIREBASE_CONFIG);
+      // 로그인 페이지 외에는 로그인 세션이 확인되어야 데이터 접근
+      if (!isLoginPage()) {
+        const user = await ensureAuthSession();
+        if (!user) return null;
+      }
 
       db = fireModule.getFirestore(app);
       return db;
@@ -492,6 +578,42 @@
       console.error("❌ Firebase 초기화 실패:", error);
       return null;
     }
+  }
+
+  // 🔐 보안 API 서버 호출 (로그인 토큰 자동 첨부)
+  async function apiCall(path, body = {}, { auth = true } = {}) {
+    const headers = { "Content-Type": "application/json" };
+    if (auth) {
+      const firebaseAuth = await getFirebaseAuth();
+      await firebaseAuth.authStateReady();
+      const user = firebaseAuth.currentUser;
+      if (!user) throw new Error("로그인이 필요합니다. 다시 로그인하세요.");
+      headers.Authorization = `Bearer ${await user.getIdToken()}`;
+    }
+    let res;
+    try {
+      res = await fetch(API_BASE + path, { method: "POST", headers, body: JSON.stringify(body) });
+    } catch (e) {
+      throw new Error("보안 서버에 연결할 수 없습니다. 인터넷 연결을 확인하세요.");
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `서버 오류 (${res.status})`);
+    return data;
+  }
+
+  // 🔐 로그인: 서버에서 아이디/비밀번호 확인 → Firebase 로그인
+  async function signInWithServer(userId, password) {
+    const data = await apiCall("/api/login", { userId, password }, { auth: false });
+    const auth = await getFirebaseAuth();
+    const mod = await importAuthModule();
+    await mod.signInWithCustomToken(auth, data.token);
+    localStorage.setItem("user", JSON.stringify({
+      id: data.user.id,
+      userId: data.user.userId,
+      userName: data.user.userName
+    }));
+    localStorage.setItem("userRole", data.user.role);
+    return data.user;
   }
 
   async function getDocData(...pathSegments) {
@@ -846,6 +968,8 @@
   }
 
   function initCommon() {
+    if (isLoginPage()) return; // 로그인 화면은 레이아웃·농장정보 불필요 (로그인 전 데이터 접근 불가)
+    ensureAuthSession().catch((e) => console.error("로그인 세션 확인 실패:", e));
     injectLayout();
     bindSidebarEvents();
     setActiveMenu();
@@ -860,6 +984,8 @@
   Object.assign(window, {
     FIREBASE_CONFIG,
     initFirebaseIfNeeded,
+    apiCall,
+    signInWithServer,
     getDocData,
     checkAuth,
     getRoleName,

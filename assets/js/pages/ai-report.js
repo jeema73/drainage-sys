@@ -285,9 +285,16 @@ ${recent || "- 없음"}
     const userStr = localStorage.getItem("user") || localStorage.getItem("user ");
     const user = userStr ? JSON.parse(userStr) : null;
     userRole = (localStorage.getItem("userRole") || localStorage.getItem("userRole ") || "").trim();
+    if (window.normalizeRole) userRole = window.normalizeRole(userRole);
 
     if (!user || !user.userId || !userRole) {
       location.href = "index.html";
+      return null;
+    }
+    // 🔐 AI분석리포트는 최고관리자·매니저 전용
+    if (![ROLE_ADMIN, ROLE_MANAGER].includes(userRole)) {
+      alert("AI분석리포트는 최고관리자·매니저만 사용할 수 있습니다.");
+      location.replace("dashboard.html");
       return null;
     }
 
@@ -441,11 +448,10 @@ ${recent || "- 없음"}
   }
 
   async function loadAIList() {
-    const database = await ensureDb();
-    const { collection, getDocs } = await getFs();
     try {
-      const snap = await getDocs(collection(database, AI_COLLECTION));
-      aiList = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      // 🔐 보안 서버에서 AI 목록 조회 (API 키는 포함되지 않음)
+      const data = await window.apiCall("/api/ai/engines/list");
+      aiList = data.engines || [];
       aiList.sort((a, b) => (b.isMain ? 1 : 0) - (a.isMain ? 1 : 0) || String(a.aiName || "").localeCompare(String(b.aiName || "")));
       renderAIList();
     } catch (e) {
@@ -464,8 +470,7 @@ ${recent || "- 없음"}
         <input type="checkbox" value="${ai.id}" 
            data-name="${ai.aiTitle || ai.aiName || 'AI'}"
            data-model="${ai.modelName || 'gemini-3.6-flash'}"
-           data-endpoint="${ai.apiEndpoint || DEFAULT_ENDPOINT}"
-           data-key="${ai.apiKey || ''}"
+           data-haskey="${ai.hasKey ? '1' : ''}"
            data-prompt="${(ai.analysisPrompt || ai.analysisRole || '').replace(/"/g, '&quot;')}">
         ${ai.isMain ? "⭐" : ""} <strong>${ai.aiTitle || ai.aiName || "이름없음"}</strong>
         <span class="badge">${ROLE_LABEL[detectRole(ai)]}</span>
@@ -539,7 +544,7 @@ ${recent || "- 없음"}
       for (const cb of checks) {
         const aiName = cb.dataset.name;
         const model = cb.dataset.model;
-        const apiKey = cb.dataset.key?.trim();
+        const engineId = cb.value;
         const ai = aiList.find(a => a.id === cb.value) || {};
         const roleKey = detectRole(ai);
         const userGuide = (cb.dataset.prompt || "").trim();
@@ -555,56 +560,19 @@ ${ROLE_PROMPTS[roleKey]}${userGuide ? `\n추가 역할 가이드: ${userGuide}` 
             <div class="result-body">🔄 요청중...</div>
           </div>`;
 
-        if (!apiKey) {
+        if (!cb.dataset.haskey) {
           document.getElementById(cardId).querySelector(".result-body").textContent = "❌ API키가 없습니다. AI설정에서 API키를 등록해주세요.";
           continue;
         }
 
         try {
-          const endpoint = (cb.dataset.endpoint || DEFAULT_ENDPOINT).trim();
           const fullPrompt = `${prompt}\n\n${dataSummary}`;
-          let text = "";
-
-          if (endpoint.includes("generativelanguage.googleapis.com")) {
-            let url = endpoint.endsWith("/") ? endpoint : endpoint + "/";
-            url += `${model}:generateContent?key=${apiKey}`;
-            const res = await fetchWithRetry(url, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ contents: [{ parts: [{ text: fullPrompt }] }] })
-            });
-            if (!res.ok) {
-              const errText = await res.text().catch(() => "");
-              throw new Error(`HTTP ${res.status}${errText ? " - " + errText : ""}`);
-            }
-            const json = await res.json();
-            text = json?.candidates?.[0]?.content?.parts?.[0]?.text
-                 || json?.error?.message
-                 || "응답을 받아오지 못했습니다.";
-          }
-          else {
-            let url = endpoint.endsWith("/") ? endpoint : endpoint + "/";
-            url += "chat/completions";
-            const res = await fetchWithRetry(url, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                "Authorization": `Bearer ${apiKey}`
-              },
-              body: JSON.stringify({
-                model: model,
-                messages: [{ role: "user", content: fullPrompt }]
-              })
-            });
-            if (!res.ok) {
-              const errText = await res.text().catch(() => "");
-              throw new Error(`HTTP ${res.status}${errText ? " - " + errText : ""}`);
-            }
-            const json = await res.json();
-            text = json?.choices?.[0]?.message?.content
-                 || json?.error?.message
-                 || "응답을 받아오지 못했습니다.";
-          }
+          // 🔐 보안 서버가 저장된 API 키로 대신 호출 (키는 브라우저로 오지 않음)
+          const resp = await window.apiCall("/api/ai/chat", {
+            engineId,
+            messages: [{ role: "user", text: fullPrompt }]
+          });
+          const text = resp.text || "응답을 받아오지 못했습니다.";
 
           document.querySelector(`#${cardId} h4 span`).textContent = "✅ 완료";
           document.querySelector(`#${cardId} h4 span`).style.color = "#2e7d32";
@@ -627,7 +595,7 @@ ${ROLE_PROMPTS[roleKey]}${userGuide ? `\n추가 역할 가이드: ${userGuide}` 
             ],
             fullText: text,
             logId: docRef.id,
-            model, endpoint, apiKey
+            model, engineId
           };
           const cardEl = document.getElementById(cardId);
           if (cardEl && !cardEl.querySelector(".followup-box")) {
@@ -682,32 +650,12 @@ ${ROLE_PROMPTS[roleKey]}${userGuide ? `\n추가 역할 가이드: ${userGuide}` 
     ctx.history.push({ role: "user", text: q });
 
     try {
-      let text = "";
-      if (ctx.endpoint.includes("generativelanguage.googleapis.com")) {
-        let url = ctx.endpoint.endsWith("/") ? ctx.endpoint : ctx.endpoint + "/";
-        url += `${ctx.model}:generateContent?key=${ctx.apiKey}`;
-        const contents = ctx.history.map(h => ({ role: h.role === "model" ? "model" : "user", parts: [{ text: h.text }] }));
-        const res = await fetchWithRetry(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ contents })
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = await res.json();
-        text = json?.candidates?.[0]?.content?.parts?.[0]?.text || json?.error?.message || "응답을 받아오지 못했습니다.";
-      } else {
-        let url = ctx.endpoint.endsWith("/") ? ctx.endpoint : ctx.endpoint + "/";
-        url += "chat/completions";
-        const messages = ctx.history.map(h => ({ role: h.role === "model" ? "assistant" : "user", content: h.text }));
-        const res = await fetchWithRetry(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${ctx.apiKey}` },
-          body: JSON.stringify({ model: ctx.model, messages })
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = await res.json();
-        text = json?.choices?.[0]?.message?.content || json?.error?.message || "응답을 받아오지 못했습니다.";
-      }
+      // 🔐 이전 대화 포함하여 보안 서버로 추가 질문
+      const resp = await window.apiCall("/api/ai/chat", {
+        engineId: ctx.engineId,
+        messages: ctx.history.map(h => ({ role: h.role === "model" ? "model" : "user", text: h.text }))
+      });
+      const text = resp.text || "응답을 받아오지 못했습니다.";
 
       answerEl.innerHTML = renderMarkdown(text);
       ctx.history.push({ role: "model", text });
