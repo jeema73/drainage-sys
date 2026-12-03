@@ -15,9 +15,67 @@
         <div class="container" id="adminArea" style="display:none;">
           <div class="page-top-bar">
             <h2>⚙️ 급액 기준 관리</h2>
-            <p>기준일자별·라인별 급액 EC/pH 기준값을 관리합니다. <strong>최신 기준이 자동 적용</strong>됩니다.</p>
+            <p>라인별·일자별 <strong>급액 셋팅(공급시간·유량)</strong>과 <strong>EC/pH·배액율 기준</strong>을 관리합니다. 최신 등록이 자동 적용됩니다.</p>
           </div>
 
+          <!-- ✅ 급액 셋팅 등록 (순수 기준만: 시간·유량) -->
+          <div class="card daily-input-box">
+            <h3 id="ssFormTitle">💧 급액 셋팅 등록 (라인별·일자별)</h3>
+            <div class="season-note" style="margin-bottom:8px; font-size:10px;">
+              💡 <strong>끝 배지 유량 안내</strong>: 라인 끝 샘플 배지 1개(드리퍼 5개)의 시간당 총 유량(L/h)입니다.<br>
+              · 2L 드리퍼 5개 = <strong>10 L/h</strong> (3분 공급 시 1회 500mL)<br>
+              · 공급시간을 바꾸면 <strong>기존 줄을 수정하지 말고, 바꾼 날짜로 새로 등록</strong>하세요. (기존 기록의 배액율 유지)<br>
+              · 배액기록의 "전일 공급횟수"는 어제 공급분이므로, <strong>측정일 전날</strong>에 적용 중이던 셋팅으로 계산합니다.<br>
+              · 실측 간편입력: <button type="button" class="btn-sm btn-secondary" onclick="calcByDripper(5, 2)" style="font-size:9.5px; padding:2px 6px;">🌱 2L 드리퍼 5개(기본)</button>
+              <button type="button" class="btn-sm btn-secondary" onclick="promptMeasureCalc()" style="font-size:9.5px; padding:2px 6px;">🧪 비커 실측값으로 입력</button>
+            </div>
+            <input type="hidden" id="ssEditId">
+            <div class="form-grid">
+              <label>적용일자 *</label><input type="date" id="ssDate">
+              <label>라인 *</label>
+              <select id="ssLine">
+                <option value="V01">V01</option>
+                <option value="V02">V02</option>
+                <option value="V03">V03</option>
+              </select>
+              <label>급액방법 *</label>
+              <select id="ssMethod">
+                <option value="적산일사">적산일사</option>
+                <option value="시간간격">시간간격</option>
+                <option value="입력시간">입력시간</option>
+              </select>
+              <label>공급시간(1회) *</label>
+              <div style="display:flex; align-items:center; gap:4px; min-width:0;">
+                <input type="number" step="1" min="0" id="ssMin" inputmode="numeric" placeholder="분" style="flex:1; min-width:0;"><span style="font-size:11px;">분</span>
+                <input type="number" step="1" min="0" max="59" id="ssSec" inputmode="numeric" placeholder="초" style="flex:1; min-width:0;"><span style="font-size:11px;">초</span>
+              </div>
+              <label>끝 배지 유량(L/h) *</label><input type="number" step="0.01" id="ssFlow" placeholder="예: 10 (2L×5개)">
+              <label>[자동] 1회 급액량</label><input type="text" id="ssPerEvent" class="readonly-bg" readonly tabindex="-1" placeholder="예: 500 mL (3분 × 10 L/h)">
+            </div>
+            <div class="form-btn-row">
+              <button class="btn-primary" onclick="saveSupplySetting()">💾 저장</button>
+              <button class="btn-secondary" onclick="copyLastSetting()">📋 마지막 등록 복사</button>
+              <button class="btn-secondary" onclick="resetSupplyForm()">↺ 초기화</button>
+            </div>
+          </div>
+
+          <!-- ✅ 급액 셋팅 목록 -->
+          <div class="card">
+            <h3>💧 급액 셋팅 목록 (최신순)</h3>
+            <div class="table-wrapper">
+              <table>
+                <thead>
+                  <tr>
+                    <th>적용일자</th><th>라인</th><th>방법</th>
+                    <th>공급시간</th><th>끝 배지 유량</th><th>1회 급액량</th><th>관리</th>
+                  </tr>
+                </thead>
+                <tbody id="ssListBody">
+                  <tr><td colspan="7" class="empty-box">불러오는 중...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
           <div class="card daily-input-box">
             <h3 id="formTitle">➕ 기준 등록</h3>
             <input type="hidden" id="editId">
@@ -65,58 +123,6 @@
             </div>
           </div>
 
-          <!-- ✅ 급액 셋팅 등록 (순수 기준만: 시간·유량) -->
-          <div class="card daily-input-box">
-            <h3 id="ssFormTitle">💧 급액 셋팅 등록 (라인별·일자별)</h3>
-            <div class="season-note" style="margin-bottom:8px; font-size:10px;">
-              💡 <strong>끝 배지 유량 안내</strong>: 라인 끝 샘플 배지 1개(드리퍼 5개)의 시간당 총 유량(L/h)입니다.<br>
-              · 2L 드리퍼 5개 = <strong>10 L/h</strong> (3분 공급 시 1회 500mL)<br>
-              · 실측 간편입력: <button type="button" class="btn-sm btn-secondary" onclick="calcByDripper(5, 2)" style="font-size:9.5px; padding:2px 6px;">🌱 2L 드리퍼 5개(기본)</button>
-              <button type="button" class="btn-sm btn-secondary" onclick="promptMeasureCalc()" style="font-size:9.5px; padding:2px 6px;">🧪 비커 실측값으로 입력</button>
-            </div>
-            <input type="hidden" id="ssEditId">
-            <div class="form-grid">
-              <label>적용일자 *</label><input type="date" id="ssDate">
-              <label>라인 *</label>
-              <select id="ssLine">
-                <option value="V01">V01</option>
-                <option value="V02">V02</option>
-                <option value="V03">V03</option>
-              </select>
-              <label>급액방법 *</label>
-              <select id="ssMethod">
-                <option value="적산일사">적산일사</option>
-                <option value="시간간격">시간간격</option>
-                <option value="입력시간">입력시간</option>
-              </select>
-              <label>공급시간(분/회) *</label><input type="number" step="0.5" id="ssMinutes" placeholder="예: 3">
-              <label>끝 배지 유량(L/h) *</label><input type="number" step="0.01" id="ssFlow" placeholder="예: 10 (2L×5개)">
-              <label>[자동] 1회 급액량</label><input type="text" id="ssPerEvent" class="readonly-bg" readonly tabindex="-1" placeholder="예: 500 mL (0.50 L)">
-            </div>
-            <div class="form-btn-row">
-              <button class="btn-primary" onclick="saveSupplySetting()">💾 저장</button>
-              <button class="btn-secondary" onclick="copyLastSetting()">📋 마지막 등록 복사</button>
-              <button class="btn-secondary" onclick="resetSupplyForm()">↺ 초기화</button>
-            </div>
-          </div>
-
-          <!-- ✅ 급액 셋팅 목록 -->
-          <div class="card">
-            <h3>💧 급액 셋팅 목록 (최신순)</h3>
-            <div class="table-wrapper">
-              <table>
-                <thead>
-                  <tr>
-                    <th>적용일자</th><th>라인</th><th>방법</th>
-                    <th>공급시간</th><th>끝 배지 유량</th><th>1회 급액량</th><th>관리</th>
-                  </tr>
-                </thead>
-                <tbody id="ssListBody">
-                  <tr><td colspan="7" class="empty-box">불러오는 중...</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
         </div>
       </main>
     </div>

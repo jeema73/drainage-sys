@@ -682,6 +682,40 @@
   }
 
   // ==========================================================
+  // ✅ 급액 셋팅(공급시간·유량) 공통 헬퍼
+  // ==========================================================
+  // 측정일의 "전일"(YYYY-MM-DD) — 전일 공급횟수는 어제 공급분이므로 어제 날짜의 셋팅을 적용
+  function prevYmd(ymd) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ""));
+    if (!m) return String(ymd || "");
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    d.setDate(d.getDate() - 1);
+    return toLocalYmd(d);
+  }
+
+  // 측정일 기준으로 적용할 급액 셋팅 조회 (해당 라인, 전일 이전 최신 셋팅)
+  function findSupplySetting(supplySettings = [], line = "V01", measureDate = "") {
+    const supplyDate = prevYmd(measureDate);
+    return supplySettings
+      .filter((s) => {
+        const ssLine = s.lineNo || s.line || "V01";
+        return ssLine === line && s.settingDate && s.settingDate <= supplyDate;
+      })
+      .sort((a, b) => b.settingDate.localeCompare(a.settingDate))[0] || null;
+  }
+
+  // 분(소수) → "1분 45초" 표기 (1.75 → 1분 45초)
+  function formatSupplyTime(minutes) {
+    const v = parseFloat(minutes);
+    if (isNaN(v) || v <= 0) return "-";
+    const totalSec = Math.round(v * 60);
+    const mm = Math.floor(totalSec / 60);
+    const ss = totalSec % 60;
+    if (mm === 0) return `${ss}초`;
+    return ss ? `${mm}분 ${ss}초` : `${mm}분`;
+  }
+
+  // ==========================================================
   // ✅ 공통 배액 상태 판정 공식 (단일 소스)
   // ==========================================================
   function calcDrainStatus(r, standards = [], supplySettings = []) {
@@ -740,12 +774,8 @@
     const targetRate = parseFloat(std.drainRate) || null;
     const drainMl = parseFloat(r.drainAmount);
 
-    const ss = supplySettings
-      .filter((s) => {
-        const ssLine = s.lineNo || s.line || "V01";
-        return ssLine === recLine && s.settingDate <= r.measureDate;
-      })
-      .sort((a, b) => b.settingDate.localeCompare(a.settingDate))[0];
+    // 전일 공급분 기준 → 측정일 전날에 적용 중이던 셋팅 사용
+    const ss = findSupplySetting(supplySettings, recLine, r.measureDate);
 
     const events = parseFloat(r.supplyEvents);
     if (ss && events > 0 && !isNaN(drainMl) && drainMl > 0) {
@@ -844,6 +874,9 @@
     invalidateFarmCache: () => removeCache(FARM_CACHE_KEY),
     invalidateWeatherCache: () => removeCache(WEATHER_CACHE_KEY),
     calcDrainStatus,
+    prevYmd,
+    findSupplySetting,
+    formatSupplyTime,
     getGrowthStage,
     calcFarmProgress,
     toLocalYmd,

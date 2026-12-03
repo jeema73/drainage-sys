@@ -21,14 +21,43 @@
     return db;
   }
 
+  // ⏱️ 공급시간 입력(분+초) ↔ 저장값(분, 소수) 변환
+  function getMinutesInput() {
+    const mStr = document.getElementById("ssMin").value;
+    const sStr = document.getElementById("ssSec").value;
+    if (mStr === "" && sStr === "") return NaN;
+    const m = parseInt(mStr || "0", 10);
+    const sec = parseInt(sStr || "0", 10);
+    if (isNaN(m) || isNaN(sec) || m < 0 || sec < 0 || sec > 59) return NaN;
+    return Math.round(((m * 60 + sec) / 60) * 10000) / 10000;
+  }
+
+  function setMinutesInput(minutes) {
+    const v = parseFloat(minutes);
+    const minEl = document.getElementById("ssMin");
+    const secEl = document.getElementById("ssSec");
+    if (isNaN(v) || v <= 0) {
+      minEl.value = "";
+      secEl.value = "";
+      return;
+    }
+    const totalSec = Math.round(v * 60);
+    minEl.value = Math.floor(totalSec / 60);
+    secEl.value = totalSec % 60;
+  }
+
+  function fmtTime(minutes) {
+    return window.formatSupplyTime ? window.formatSupplyTime(minutes) : `${minutes}분`;
+  }
+
   function updateSupplyCalc() {
-    const minutes = parseFloat(document.getElementById("ssMinutes").value);
+    const minutes = getMinutesInput();
     const flow = parseFloat(document.getElementById("ssFlow").value);
     const el = document.getElementById("ssPerEvent");
     if (!isNaN(minutes) && !isNaN(flow) && minutes > 0 && flow > 0) {
       const perEventL = (minutes / 60) * flow;
       const perEventMl = Math.round(perEventL * 1000);
-      el.value = `${perEventMl} mL (${perEventL.toFixed(2)} L)`;
+      el.value = `${perEventMl} mL (${fmtTime(minutes)} × ${flow} L/h)`;
     } else {
       el.value = "";
     }
@@ -38,18 +67,18 @@
   function calcByDripper(count = 5, specLph = 2) {
     const totalFlow = count * specLph;
     const flowInput = document.getElementById("ssFlow");
-    const minInput = document.getElementById("ssMinutes");
     if (flowInput) flowInput.value = totalFlow;
-    if (minInput && !minInput.value) minInput.value = 3;
+    if (isNaN(getMinutesInput())) setMinutesInput(3);
     updateSupplyCalc();
   }
 
   // 🧪 비커 실측치로 간편 계산 (예: 3분 동안 500mL 받음 ➔ 10L/h)
   function promptMeasureCalc() {
-    const curMin = document.getElementById("ssMinutes").value || "3";
-    const minStr = prompt("측정한 시간(분)을 입력하세요:", curMin);
-    if (!minStr) return;
-    const mins = parseFloat(minStr);
+    const cur = getMinutesInput();
+    const curSec = !isNaN(cur) ? String(Math.round(cur * 60)) : "180";
+    const secStr = prompt("측정한 시간(초)을 입력하세요: (예: 1분45초 = 105초)", curSec);
+    if (!secStr) return;
+    const mins = parseFloat(secStr) / 60;
     if (isNaN(mins) || mins <= 0) return alert("시간을 올바르게 입력하세요.");
 
     const mlStr = prompt("해당 시간 동안 배지 1개(드리퍼 5개 전체)에서 받아낸 총 배액/급액량(mL)을 입력하세요:", "500");
@@ -61,22 +90,22 @@
     const lph = (ml / 1000) / (mins / 60);
     const roundedFlow = Math.round(lph * 100) / 100;
 
-    document.getElementById("ssMinutes").value = mins;
+    setMinutesInput(mins);
     document.getElementById("ssFlow").value = roundedFlow;
     updateSupplyCalc();
-    alert(`✅ 계산 완료!\n- 공급시간: ${mins}분\n- 끝 배지 유량: ${roundedFlow} L/h\n- 1회 급액량: ${ml} mL`);
+    alert(`✅ 계산 완료!\n- 공급시간: ${fmtTime(mins)}\n- 끝 배지 유량: ${roundedFlow} L/h\n- 1회 급액량: ${ml} mL`);
   }
 
   async function saveSupplySetting() {
     const settingDate = document.getElementById("ssDate").value;
     const lineNo = document.getElementById("ssLine").value;
     const supplyMethod = document.getElementById("ssMethod").value;
-    const minutes = parseFloat(document.getElementById("ssMinutes").value);
+    const minutes = getMinutesInput();
     const flow = parseFloat(document.getElementById("ssFlow").value);
     const editId = document.getElementById("ssEditId").value;
 
     if (!settingDate) return alert("적용일자를 입력하세요!");
-    if (isNaN(minutes) || minutes <= 0) return alert("공급시간(분/회)을 올바르게 입력하세요!");
+    if (isNaN(minutes) || minutes <= 0) return alert("공급시간(분·초)을 올바르게 입력하세요! (초는 0~59)");
     if (isNaN(flow) || flow <= 0) return alert("끝 배지 유량(L/h)을 올바르게 입력하세요!");
 
     const perEventL = Math.round((minutes / 60) * flow * 100) / 100;
@@ -140,17 +169,15 @@
       return;
     }
     tb.innerHTML = supplySettings.map((s) => {
-      const perEvent = s.perEventL != null
-        ? s.perEventL
-        : ((parseFloat(s.minutesPerEvent) / 60) * parseFloat(s.flowRatePerBag)).toFixed(2);
+      const perEventMl = Math.round((parseFloat(s.minutesPerEvent) / 60) * parseFloat(s.flowRatePerBag) * 1000);
       return `
       <tr>
         <td>${s.settingDate || "-"}</td>
         <td>${s.lineNo || "-"}</td>
         <td>${s.supplyMethod || "-"}</td>
-        <td>${s.minutesPerEvent || "-"}분</td>
+        <td>${fmtTime(s.minutesPerEvent)}</td>
         <td>${s.flowRatePerBag || "-"} L/h</td>
-        <td><strong>${perEvent} L</strong></td>
+        <td><strong>${isNaN(perEventMl) ? "-" : perEventMl + " mL"}</strong></td>
         <td>
           <button class="btn-sm btn-primary" onclick="editSupplySetting('${s.id}')">수정</button>
           <button class="btn-sm btn-danger" onclick="deleteSupplySetting('${s.id}')">삭제</button>
@@ -166,11 +193,11 @@
     document.getElementById("ssDate").value = s.settingDate || "";
     document.getElementById("ssLine").value = s.lineNo || "V01";
     document.getElementById("ssMethod").value = s.supplyMethod || "적산일사";
-    document.getElementById("ssMinutes").value = s.minutesPerEvent || "";
+    setMinutesInput(s.minutesPerEvent);
     document.getElementById("ssFlow").value = s.flowRatePerBag || "";
     updateSupplyCalc();
     document.getElementById("ssFormTitle").textContent = "✏️ 급액 셋팅 수정";
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    document.getElementById("ssFormTitle").scrollIntoView({ behavior: "smooth" });
   }
 
   async function deleteSupplySetting(id) {
@@ -197,7 +224,7 @@
     document.getElementById("ssDate").value = window.toLocalYmd ? window.toLocalYmd(new Date()) : new Date().toISOString().slice(0, 10);
     document.getElementById("ssLine").value = src.lineNo || line;
     document.getElementById("ssMethod").value = src.supplyMethod || "적산일사";
-    document.getElementById("ssMinutes").value = src.minutesPerEvent || "";
+    setMinutesInput(src.minutesPerEvent);
     document.getElementById("ssFlow").value = src.flowRatePerBag || "";
     updateSupplyCalc();
     document.getElementById("ssFormTitle").textContent = "💧 급액 셋팅 등록 (라인별·일자별)";
@@ -208,7 +235,7 @@
     document.getElementById("ssDate").value = window.toLocalYmd ? window.toLocalYmd(new Date()) : new Date().toISOString().slice(0, 10);
     document.getElementById("ssLine").value = "V01";
     document.getElementById("ssMethod").value = "적산일사";
-    document.getElementById("ssMinutes").value = "";
+    setMinutesInput(null);
     document.getElementById("ssFlow").value = "";
     document.getElementById("ssPerEvent").value = "";
     document.getElementById("ssFormTitle").textContent = "💧 급액 셋팅 등록 (라인별·일자별)";
@@ -325,7 +352,7 @@
       document.getElementById("drainRate").value = d.drainRate || "";
       document.getElementById("remark").value = d.remark || "";
       document.getElementById("formTitle").textContent = "✏️ 기준 수정";
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      document.getElementById("formTitle").scrollIntoView({ behavior: "smooth" });
     } catch (e) {
       alert("❌ 조회 실패: " + e.message);
     }
@@ -359,7 +386,7 @@
   }
 
   function bindEvents() {
-    ["ssMinutes", "ssFlow"].forEach((id) => {
+    ["ssMin", "ssSec", "ssFlow"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.addEventListener("input", updateSupplyCalc);
     });

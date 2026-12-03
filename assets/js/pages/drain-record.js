@@ -92,13 +92,11 @@
       return;
     }
 
-    // 급액 설정 조회 (해당 라인의 최신 설정)
-    const ss = supplySettings
-      .filter((s) => {
-        const ssLine = s.lineNo || s.line || "V01";
-        return ssLine === line && s.settingDate <= mDate;
-      })
-      .sort((a, b) => b.settingDate.localeCompare(a.settingDate))[0];
+    // 급액 설정 조회 — 전일 공급분이므로 측정일 전날 기준 최신 설정 (common.js 공통 로직)
+    const ss = window.findSupplySetting
+      ? window.findSupplySetting(supplySettings, line, mDate)
+      : null;
+    const fmtTime = window.formatSupplyTime || ((m) => `${m}분`);
 
     // 목표 배액율 조회
     const std = standards
@@ -113,7 +111,7 @@
       previewEl.style.background = "#fff3e0";
       previewEl.style.color = "#e65100";
       previewEl.style.borderColor = "#ffe082";
-      previewEl.innerHTML = `⚠️ [${line}] 라인의 급액 설정(공급시간/유량)이 등록되지 않아 배액율을 계산할 수 없습니다.`;
+      previewEl.innerHTML = `⚠️ [${line}] 라인의 급액 셋팅(공급시간/유량)이 전일(${window.prevYmd ? window.prevYmd(mDate) : ""}) 기준으로 등록되지 않아 배액율을 계산할 수 없습니다.<br>· 급액기준등록 → 💧 급액 셋팅에서 등록하세요.`;
       return;
     }
 
@@ -147,7 +145,7 @@
     previewEl.style.color = "#1b5e20";
     previewEl.innerHTML = `
       <strong>💧 배액율 실시간 계산 결과:</strong><br>
-      · 1회 급액량: <b>${perEventMl} mL</b> (${ss.minutesPerEvent}분 × ${ss.flowRatePerBag}L/h)<br>
+      · 1회 급액량: <b>${perEventMl} mL</b> (${fmtTime(ss.minutesPerEvent)} × ${ss.flowRatePerBag}L/h · ${ss.settingDate} 셋팅)<br>
       · 어제 총 공급량: <b>${totalDailyMl.toLocaleString()} mL</b> (${perEventMl}mL × ${events}회)<br>
       · 실측 배액량: <b>${drainMl.toLocaleString()} mL</b> ➔ 현재 배액율: <b style="font-size:12px; color:${badgeColor};">${ratio}%</b>
       ${targetRate ? `(목표 ${targetRate}% 대비 <span style="font-weight:bold; color:${badgeColor};">${evalText}</span>)` : ""}
