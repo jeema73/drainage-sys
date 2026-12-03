@@ -538,7 +538,9 @@
         if (d) label += d > 0 ? ` (▲${d}초)` : ` (▼${-d}초)`;
       }
       g += `<line x1="${mx}" x2="${mx}" y1="${T - 6}" y2="${H - B}" stroke="#ef6c00" stroke-dasharray="4 3"/>`;
-      g += `<text x="${mx + 3}" y="${T - 10}" font-size="9" fill="#ef6c00">${escapeHtml(label)}</text>`;
+      // 오른쪽 끝 근처면 글자를 선 왼쪽에 표시 (잘림 방지)
+      const nearRight = mx > W - R - 110;
+      g += `<text x="${nearRight ? mx - 3 : mx + 3}" y="${T - 10}" font-size="9" fill="#ef6c00" text-anchor="${nearRight ? "end" : "start"}">${escapeHtml(label)}</text>`;
     });
     // 꺾은선 + 점
     const path = points.map((p, i) => `${i ? "L" : "M"}${x(p.date).toFixed(1)},${y(p.avg).toFixed(1)}`).join(" ");
