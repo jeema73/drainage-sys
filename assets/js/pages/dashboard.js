@@ -252,10 +252,10 @@
       });
 
       const days = Object.keys(daysData).sort().slice(-5);
-      const stdEc =
-        standards
-          .filter((s) => (s.line || "V01") === selectedLine)
-          .sort((a, b) => b.standardDate.localeCompare(a.standardDate))[0]?.supplyEc || 0.8;
+      const latestStd = standards
+        .filter((s) => (s.lineNo || s.line || "V01") === selectedLine)
+        .sort((a, b) => String(b.standardDate || "").localeCompare(String(a.standardDate || "")))[0];
+      const stdEc = parseFloat(latestStd?.targetEc ?? latestStd?.supplyEc) || 0.8;
 
       ["V01", "V02", "V03"].forEach((l) => {
         const btn = document.getElementById(`btn${l}`);

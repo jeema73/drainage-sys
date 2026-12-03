@@ -131,15 +131,13 @@
     if (isNaN(minutes) || minutes <= 0) return alert("공급시간(분·초)을 올바르게 입력하세요! (초는 0~59)");
     if (isNaN(flow) || flow <= 0) return alert("끝 배지 유량(L/h)을 올바르게 입력하세요!");
 
-    const perEventL = Math.round((minutes / 60) * flow * 100) / 100;
-
+    // 1회 급액량은 공급시간×유량으로 매번 계산하므로 따로 저장하지 않음
     const data = {
       settingDate,
       lineNo,
       supplyMethod,
       minutesPerEvent: minutes,
       flowRatePerBag: flow,
-      perEventL,
       updatedAt: new Date().toISOString()
     };
 
@@ -355,8 +353,6 @@
         targetEc: parseFloat(targetEc),
         targetPh: parseFloat(targetPh),
         drainRate: drainRate ? parseFloat(drainRate) : null,
-        supplyEc: parseFloat(targetEc),
-        supplyPh: parseFloat(targetPh),
         remark,
         updatedAt: new Date().toISOString()
       };
