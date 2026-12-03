@@ -18,6 +18,14 @@
             <p>라인별·일자별 <strong>급액 셋팅(공급시간·유량)</strong>과 <strong>EC/pH·배액율 기준</strong>을 관리합니다. 최신 등록이 자동 적용됩니다.</p>
           </div>
 
+          <!-- ✅ 탭 -->
+          <div class="ss-tabs" role="tablist">
+            <button type="button" class="ss-tab-btn active" data-tab="supply" role="tab">💧 급액 셋팅</button>
+            <button type="button" class="ss-tab-btn" data-tab="standard" role="tab">📏 EC·pH 기준</button>
+            <button type="button" class="ss-tab-btn" data-tab="trend" role="tab">📈 배액율 추이</button>
+          </div>
+
+          <div class="ss-tab-panel" data-panel="supply">
           <!-- ✅ 급액 셋팅 등록 (순수 기준만: 시간·유량) -->
           <div class="card daily-input-box">
             <h3 id="ssFormTitle">💧 급액 셋팅 등록 (라인별·일자별)</h3>
@@ -66,16 +74,19 @@
               <table>
                 <thead>
                   <tr>
-                    <th>적용일자</th><th>라인</th><th>방법</th>
+                    <th>적용일자</th><th>라인</th><th>생육단계</th><th>방법</th>
                     <th>공급시간</th><th>끝 배지 유량</th><th>1회 급액량</th><th>관리</th>
                   </tr>
                 </thead>
                 <tbody id="ssListBody">
-                  <tr><td colspan="7" class="empty-box">불러오는 중...</td></tr>
+                  <tr><td colspan="8" class="empty-box">불러오는 중...</td></tr>
                 </tbody>
               </table>
             </div>
           </div>
+          </div>
+
+          <div class="ss-tab-panel" data-panel="standard" hidden>
           <div class="card daily-input-box">
             <h3 id="formTitle">➕ 기준 등록</h3>
             <input type="hidden" id="editId">
@@ -120,6 +131,30 @@
                   <tr><td colspan="8" class="empty-box">불러오는 중...</td></tr>
                 </tbody>
               </table>
+            </div>
+          </div>
+          </div>
+
+          <!-- ✅ 배액율 추이 (급액 셋팅 변경일 표시) -->
+          <div class="ss-tab-panel" data-panel="trend" hidden>
+            <div class="card">
+              <h3>📈 일별 평균 배액율 추이</h3>
+              <div class="ss-trend-ctrl">
+                <label>라인</label>
+                <select id="trendLine"><option value="V01">V01</option><option value="V02">V02</option><option value="V03">V03</option></select>
+                <label>기간</label>
+                <select id="trendDays">
+                  <option value="30">최근 30일</option>
+                  <option value="60" selected>최근 60일</option>
+                  <option value="120">최근 120일</option>
+                </select>
+              </div>
+              <p class="season-note" style="font-size:10px; margin:6px 0;">
+                주황 점선은 <strong>새 급액 셋팅이 반영되기 시작한 측정일</strong>(적용일 다음 날), 초록 띠는 <strong>목표 배액율 ±10%</strong>입니다.
+                배액율은 전일 공급분으로 계산하기 때문입니다. 점에 마우스를 올리면 날짜별 평균과 건수가 보입니다.
+              </p>
+              <div id="trendChart" class="ss-trend-chart"><div class="empty-box">불러오는 중...</div></div>
+              <div id="trendSummary" class="table-wrapper" style="margin-top:8px;"></div>
             </div>
           </div>
 

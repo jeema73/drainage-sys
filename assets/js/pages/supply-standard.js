@@ -5,6 +5,29 @@
   let fsMod = null;
   const SS_COLLECTION = "supply_settings";
   let supplySettings = [];
+  let standards = [];
+  let trendLoaded = false;
+
+  function escapeHtml(v) {
+    return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function lineOf(x) {
+    return x.lineNo || x.line || "V01";
+  }
+
+  // 📏 해당 날짜·라인에 적용 중인 EC/pH 기준(생육단계)
+  function findStandard(line, ymd) {
+    return standards
+      .filter((s) => lineOf(s) === line && s.standardDate && s.standardDate <= ymd)
+      .sort((a, b) => b.standardDate.localeCompare(a.standardDate))[0] || null;
+  }
+
+  function addDays(ymd, n) {
+    const [y, m, d] = ymd.split("-").map(Number);
+    const dt = new Date(y, m - 1, d + n);
+    return window.toLocalYmd ? window.toLocalYmd(dt) : dt.toISOString().slice(0, 10);
+  }
 
   async function getFs() {
     if (!fsMod) {
@@ -154,10 +177,11 @@
         return String(a.lineNo || "").localeCompare(String(b.lineNo || ""));
       });
       renderSupplyList();
+      if (trendLoaded) loadTrend();
     } catch (e) {
       console.error("급액 셋팅 불러오기 오류:", e);
       const tb = document.getElementById("ssListBody");
-      if (tb) tb.innerHTML = `<tr><td colspan="7" class="empty-box">오류: ${e.message}</td></tr>`;
+      if (tb) tb.innerHTML = `<tr><td colspan="8" class="empty-box">오류: ${escapeHtml(e.message)}</td></tr>`;
     }
   }
 
@@ -165,17 +189,31 @@
     const tb = document.getElementById("ssListBody");
     if (!tb) return;
     if (!supplySettings.length) {
-      tb.innerHTML = `<tr><td colspan="7" class="empty-box">등록된 급액 셋팅이 없습니다.</td></tr>`;
+      tb.innerHTML = `<tr><td colspan="8" class="empty-box">등록된 급액 셋팅이 없습니다.</td></tr>`;
       return;
     }
-    tb.innerHTML = supplySettings.map((s) => {
+    tb.innerHTML = supplySettings.map((s, idx) => {
       const perEventMl = Math.round((parseFloat(s.minutesPerEvent) / 60) * parseFloat(s.flowRatePerBag) * 1000);
+      const line = lineOf(s);
+      const std = s.settingDate ? findStandard(line, s.settingDate) : null;
+      const stage = std && std.periodName
+        ? `<span class="ss-stage">${escapeHtml(std.periodName)}</span>`
+        : `<span style="color:#999;">-</span>`;
+      // 같은 라인의 직전 셋팅과 공급시간 비교 (목록은 최신순)
+      const prev = supplySettings.slice(idx + 1).find((x) => lineOf(x) === line);
+      let diff = "";
+      if (prev) {
+        const dSec = Math.round((parseFloat(s.minutesPerEvent) - parseFloat(prev.minutesPerEvent)) * 60);
+        if (dSec > 0) diff = `<span class="ss-diff-up">▲${dSec}초</span>`;
+        else if (dSec < 0) diff = `<span class="ss-diff-down">▼${-dSec}초</span>`;
+      }
       return `
       <tr>
         <td>${s.settingDate || "-"}</td>
         <td>${s.lineNo || "-"}</td>
+        <td>${stage}</td>
         <td>${s.supplyMethod || "-"}</td>
-        <td>${fmtTime(s.minutesPerEvent)}</td>
+        <td>${fmtTime(s.minutesPerEvent)}${diff}</td>
         <td>${s.flowRatePerBag || "-"} L/h</td>
         <td><strong>${isNaN(perEventMl) ? "-" : perEventMl + " mL"}</strong></td>
         <td>
@@ -257,7 +295,10 @@
         if (dDiff !== 0) return dDiff;
         return String(a.lineNo || a.line || "").localeCompare(String(b.lineNo || b.line || ""));
       });
+      standards = list;
       renderStandardList(list);
+      if (supplySettings.length) renderSupplyList();
+      if (trendLoaded) loadTrend();
     } catch (e) {
       console.error("기준목록 불러오기 오류", e);
     }
@@ -272,13 +313,13 @@
     }
     tb.innerHTML = list.map((item) => `
       <tr>
-        <td><strong>${item.periodName || "-"}</strong></td>
+        <td><strong>${escapeHtml(item.periodName || "-")}</strong></td>
         <td>${item.standardDate || "-"}</td>
         <td>${item.lineNo || item.line || "V01"}</td>
         <td>${item.targetEc != null && !isNaN(item.targetEc) ? parseFloat(item.targetEc).toFixed(2) : "-"}</td>
         <td>${item.targetPh != null && !isNaN(item.targetPh) ? parseFloat(item.targetPh).toFixed(2) : "-"}</td>
         <td>${item.drainRate ? item.drainRate + "%" : "-"}</td>
-        <td>${item.remark || "-"}</td>
+        <td>${escapeHtml(item.remark || "-")}</td>
         <td class="action-btns">
           <button class="btn-sm btn-primary" onclick="editItem('${item.id}')">수정</button>
           <button class="btn-sm btn-danger" onclick="delItem('${item.id}')">삭제</button>
@@ -385,10 +426,181 @@
     document.getElementById("formTitle").textContent = "➕ 기준 등록";
   }
 
+  // =====================================================
+  // ✅ 탭 전환 (마지막으로 본 탭 기억)
+  // =====================================================
+  const TAB_KEY = "supplyStandardTab";
+
+  function showTab(name) {
+    const valid = ["supply", "standard", "trend"];
+    if (!valid.includes(name)) name = "supply";
+    document.querySelectorAll(".ss-tab-btn").forEach((b) => {
+      const on = b.dataset.tab === name;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.querySelectorAll(".ss-tab-panel").forEach((p) => {
+      p.hidden = p.dataset.panel !== name;
+    });
+    try { localStorage.setItem(TAB_KEY, name); } catch (e) { /* 무시 */ }
+    if (name === "trend" && !trendLoaded) {
+      trendLoaded = true;
+      loadTrend();
+    }
+  }
+
+  // =====================================================
+  // ✅ 배액율 추이 그래프 (급액 셋팅 변경일 표시)
+  // =====================================================
+  async function loadTrend() {
+    const box = document.getElementById("trendChart");
+    const sumBox = document.getElementById("trendSummary");
+    if (!box) return;
+    const line = document.getElementById("trendLine").value;
+    const days = parseInt(document.getElementById("trendDays").value, 10) || 60;
+    const today = window.toLocalYmd ? window.toLocalYmd(new Date()) : new Date().toISOString().slice(0, 10);
+    const from = addDays(today, -(days - 1));
+
+    box.innerHTML = `<div class="empty-box">불러오는 중...</div>`;
+    if (sumBox) sumBox.innerHTML = "";
+
+    let records = [];
+    try {
+      records = await window.fetchDrainRecords({ from, to: today });
+    } catch (e) {
+      box.innerHTML = `<div class="empty-box">오류: ${escapeHtml(e.message)}</div>`;
+      return;
+    }
+
+    // 일별 평균 배액율
+    const byDate = new Map();
+    records.forEach((r) => {
+      if (lineOf(r) !== line || !r.measureDate) return;
+      const st = window.calcDrainStatus(r, standards, supplySettings);
+      if (st.ratio == null) return;
+      const cur = byDate.get(r.measureDate) || { sum: 0, cnt: 0, target: st.targetRate };
+      cur.sum += st.ratio;
+      cur.cnt += 1;
+      if (st.targetRate) cur.target = st.targetRate;
+      byDate.set(r.measureDate, cur);
+    });
+    const points = [...byDate.entries()]
+      .map(([date, v]) => ({ date, avg: v.sum / v.cnt, cnt: v.cnt, target: v.target }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    // 이 라인의 셋팅 (오래된 순) → 반영 시작일 = 적용일 다음 날
+    const lineSettings = supplySettings
+      .filter((s) => lineOf(s) === line && s.settingDate)
+      .slice()
+      .sort((a, b) => a.settingDate.localeCompare(b.settingDate));
+    const markers = lineSettings
+      .map((s, i) => ({ s, prev: lineSettings[i - 1] || null, eff: addDays(s.settingDate, 1) }))
+      .filter((m) => m.eff >= from && m.eff <= today);
+
+    if (!points.length) {
+      box.innerHTML = `<div class="empty-box">${line} 라인의 최근 ${days}일 배액율 데이터가 없습니다.<br>(배액량·전일 공급횟수 입력과 해당 날짜의 급액 셋팅이 필요합니다)</div>`;
+    } else {
+      box.innerHTML = buildTrendSvg(points, markers, from, today);
+    }
+
+    if (sumBox) sumBox.innerHTML = buildPeriodSummary(points, lineSettings, from, today);
+  }
+
+  function buildTrendSvg(points, markers, from, to) {
+    const W = 760, H = 280, L = 40, R = 14, T = 30, B = 34;
+    const dayIndex = (ymd) => Math.round((new Date(ymd) - new Date(from)) / 86400000);
+    const span = Math.max(1, dayIndex(to));
+    const maxVal = Math.max(60, ...points.map((p) => p.avg + 5), ...points.map((p) => (p.target || 0) + 15));
+    const yMax = Math.ceil(maxVal / 10) * 10;
+    const x = (ymd) => L + (dayIndex(ymd) / span) * (W - L - R);
+    const y = (v) => T + (1 - v / yMax) * (H - T - B);
+
+    let g = "";
+    // 가로 눈금
+    for (let v = 0; v <= yMax; v += 10) {
+      g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#eee"/>`;
+      g += `<text x="${L - 5}" y="${y(v) + 3}" text-anchor="end" font-size="9" fill="#888">${v}%</text>`;
+    }
+    // 목표 ±10% 띠 (날짜별 목표가 바뀌면 구간별로)
+    points.forEach((p, i) => {
+      if (!p.target) return;
+      const nx = points[i + 1] ? x(points[i + 1].date) : x(p.date) + 6;
+      const x0 = i === 0 ? x(p.date) - 6 : x(p.date);
+      g += `<rect x="${x0}" y="${y(Math.min(yMax, p.target + 10))}" width="${Math.max(2, nx - x0)}" height="${y(Math.max(0, p.target - 10)) - y(Math.min(yMax, p.target + 10))}" fill="#4A7C59" opacity="0.12"/>`;
+    });
+    // 셋팅 변경 세로선
+    markers.forEach((m) => {
+      const mx = x(m.eff);
+      const sec = Math.round(parseFloat(m.s.minutesPerEvent) * 60);
+      let label = fmtTime(m.s.minutesPerEvent);
+      if (m.prev) {
+        const d = sec - Math.round(parseFloat(m.prev.minutesPerEvent) * 60);
+        if (d) label += d > 0 ? ` (▲${d}초)` : ` (▼${-d}초)`;
+      }
+      g += `<line x1="${mx}" x2="${mx}" y1="${T - 6}" y2="${H - B}" stroke="#ef6c00" stroke-dasharray="4 3"/>`;
+      g += `<text x="${mx + 3}" y="${T - 10}" font-size="9" fill="#ef6c00">${escapeHtml(label)}</text>`;
+    });
+    // 꺾은선 + 점
+    const path = points.map((p, i) => `${i ? "L" : "M"}${x(p.date).toFixed(1)},${y(p.avg).toFixed(1)}`).join(" ");
+    g += `<path d="${path}" fill="none" stroke="#1565c0" stroke-width="2"/>`;
+    points.forEach((p) => {
+      const off = p.target ? Math.abs(p.avg - p.target) : 0;
+      const color = !p.target ? "#1565c0" : off <= 10 ? "#2e7d32" : off <= 20 ? "#ef6c00" : "#c62828";
+      g += `<circle cx="${x(p.date)}" cy="${y(p.avg)}" r="3.5" fill="${color}"><title>${p.date}  평균 ${p.avg.toFixed(1)}% (${p.cnt}건)${p.target ? ` · 목표 ${p.target}%` : ""}</title></circle>`;
+    });
+    // 날짜 축 (약 8칸)
+    const step = Math.max(1, Math.ceil(span / 8));
+    for (let i = 0; i <= span; i += step) {
+      const d = addDays(from, i);
+      g += `<text x="${x(d)}" y="${H - B + 14}" text-anchor="middle" font-size="9" fill="#888">${d.slice(5)}</text>`;
+    }
+    g += `<line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="#ccc"/>`;
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="일별 평균 배액율 추이">${g}</svg>`;
+  }
+
+  // 셋팅 구간별 평균 배액율 비교표
+  function buildPeriodSummary(points, lineSettings, from, to) {
+    if (!lineSettings.length) return "";
+    const rows = lineSettings.map((s, i) => {
+      const start = addDays(s.settingDate, 1);
+      const next = lineSettings[i + 1];
+      const end = next ? next.settingDate : to;
+      return { s, start, end };
+    }).filter((p) => p.end >= from && p.start <= to);
+    if (!rows.length) return "";
+    const body = rows.reverse().map(({ s, start, end }) => {
+      const ps = points.filter((p) => p.date >= start && p.date <= end);
+      const n = ps.reduce((a, p) => a + p.cnt, 0);
+      const avg = n ? ps.reduce((a, p) => a + p.avg * p.cnt, 0) / n : null;
+      const target = ps.find((p) => p.target)?.target;
+      const off = avg != null && target ? avg - target : null;
+      const color = off == null ? "#333" : Math.abs(off) <= 10 ? "#2e7d32" : Math.abs(off) <= 20 ? "#ef6c00" : "#c62828";
+      return `<tr>
+        <td>${s.settingDate}</td>
+        <td><strong>${fmtTime(s.minutesPerEvent)}</strong></td>
+        <td>${start} ~ ${end}</td>
+        <td>${ps.length}일 / ${n}건</td>
+        <td style="color:${color}; font-weight:700;">${avg == null ? "-" : avg.toFixed(1) + "%"}</td>
+        <td>${target ? target + "%" : "-"}</td>
+      </tr>`;
+    }).join("");
+    return `<table>
+      <thead><tr><th>셋팅 적용일</th><th>공급시간</th><th>반영 측정기간</th><th>측정</th><th>평균 배액율</th><th>목표</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table>`;
+  }
+
   function bindEvents() {
     ["ssMin", "ssSec", "ssFlow"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.addEventListener("input", updateSupplyCalc);
+    });
+    document.querySelectorAll(".ss-tab-btn").forEach((b) => {
+      b.addEventListener("click", () => showTab(b.dataset.tab));
+    });
+    ["trendLine", "trendDays"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("change", loadTrend);
     });
   }
 
@@ -404,6 +616,10 @@
 
     await loadList();
     await loadSupplySettings();
+
+    let lastTab = "supply";
+    try { lastTab = localStorage.getItem(TAB_KEY) || "supply"; } catch (e) { /* 무시 */ }
+    showTab(lastTab);
   }
 
   window.saveStandard = saveStandard;
