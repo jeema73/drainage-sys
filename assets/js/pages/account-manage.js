@@ -134,6 +134,7 @@
     const auth = window.checkAuth ? window.checkAuth(["admin"]) : null;
     if (!auth) return;
     myUid = (auth.user && auth.user.id) || "";
+    resetForm(); // 기본 계정종류를 공공근로자로 (실수로 최고관리자 생성 방지)
 
     // 로그인 세션 확인 후 서버에서 목록 조회
     const database = window.initFirebaseIfNeeded ? await window.initFirebaseIfNeeded() : null;
