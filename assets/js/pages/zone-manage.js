@@ -81,10 +81,13 @@
     const editId = document.getElementById("editId").value;
 
     if (!zoneName) return alert("구역명을 입력하세요!");
+    if (allZones.some((z) => z.zoneName === zoneName && z.id !== editId)) {
+      return alert(`'${zoneName}' 구역이 이미 있습니다.\n같은 이름이면 배액기록이 섞이므로 다른 이름을 쓰세요.`);
+    }
 
     const database = await ensureDb();
     if (!database) return;
-    const { collection, doc, addDoc, setDoc } = await getFs();
+    const { collection, doc, addDoc, setDoc, getDocs, query, where, writeBatch } = await getFs();
 
     try {
       const data = {
@@ -96,8 +99,30 @@
       };
 
       if (editId) {
+        const prev = allZones.find((z) => z.id === editId);
+        const oldName = prev ? prev.zoneName : "";
+
+        // 🔗 구역 이름 변경 시: 배액기록은 구역 이름으로 연결되어 있으므로 기록도 함께 변경
+        let recDocs = [];
+        if (oldName && oldName !== zoneName) {
+          const snap = await getDocs(query(collection(database, "drain_records"), where("zoneName", "==", oldName)));
+          recDocs = snap.docs;
+          if (!confirm(
+            `구역 이름을 '${oldName}' → '${zoneName}'(으)로 바꿉니다.\n\n` +
+            `이 구역의 배액기록 ${recDocs.length}건도 새 이름으로 함께 바뀝니다.\n` +
+            `(바꾸지 않으면 과거 기록이 구역과 연결되지 않습니다)\n\n진행할까요?`
+          )) return;
+        }
+
         await setDoc(doc(database, "zones", editId), data, { merge: true });
-        alert("✅ 수정되었습니다!");
+
+        // 한 번에 최대 500건씩 일괄 변경
+        for (let i = 0; i < recDocs.length; i += 450) {
+          const batch = writeBatch(database);
+          recDocs.slice(i, i + 450).forEach((d) => batch.update(d.ref, { zoneName, updatedAt: data.updatedAt }));
+          await batch.commit();
+        }
+        alert(recDocs.length ? `✅ 수정되었습니다! (배액기록 ${recDocs.length}건 이름 변경)` : "✅ 수정되었습니다!");
       } else {
         data.createdAt = new Date().toISOString();
         await addDoc(collection(database, "zones"), data);
@@ -123,13 +148,27 @@
   }
 
   async function deleteZone(id) {
-    if (!confirm("정말 삭제하시겠습니까?\n(관련 배액기록에는 영향을 주지 않습니다)")) return;
+    const z = allZones.find((x) => x.id === id);
+    if (!z) return;
     const database = await ensureDb();
     if (!database) return;
-    const { doc, deleteDoc } = await getFs();
-    await deleteDoc(doc(database, "zones", id));
-    alert("✅ 삭제되었습니다.");
-    await loadZones();
+    const { doc, deleteDoc, collection, getDocs, query, where } = await getFs();
+
+    try {
+      const snap = await getDocs(query(collection(database, "drain_records"), where("zoneName", "==", z.zoneName)));
+      const msg = snap.size
+        ? `'${z.zoneName}' 구역에 배액기록이 ${snap.size}건 있습니다.\n\n` +
+          `구역을 삭제해도 기록은 남지만, 구역 선택·필터 목록에서 빠지고 라인 정보 연결이 끊깁니다.\n` +
+          `사용을 잠시 멈추는 거라면 삭제 대신 비고에 '사용안함'을 적어두는 것을 권합니다.\n\n그래도 삭제할까요?`
+        : `'${z.zoneName}' 구역을 삭제할까요?`;
+      if (!confirm(msg)) return;
+
+      await deleteDoc(doc(database, "zones", id));
+      alert("✅ 삭제되었습니다.");
+      await loadZones();
+    } catch (e) {
+      alert("❌ 삭제 실패: " + e.message);
+    }
   }
 
   function resetForm() {

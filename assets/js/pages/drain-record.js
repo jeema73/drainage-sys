@@ -254,9 +254,13 @@
       const isApproved = r.approved === true;
       const zoneLine = `${r.zoneName || "-"} · ${r.line || "V01"}`;
 
+      // 배액량·공급횟수는 있는데 배액율을 못 구한 경우 = 해당 라인·날짜의 급액 셋팅 없음
+      const missingSetting = st.ratio == null && parseFloat(r.drainAmount) > 0 && parseInt(r.supplyEvents, 10) > 0;
       const ratioCell =
         st.ratio == null
-          ? `<span style="color:#999;">-</span>`
+          ? missingSetting
+            ? `<span style="color:#e65100; font-size:10px; font-weight:bold;" title="급액기준등록 → 💧 급액 셋팅에서 ${r.line || "V01"} 라인 셋팅을 등록하세요">⚠️ 셋팅없음</span>`
+            : `<span style="color:#999;">-</span>`
           : `<span style="color:${st.ratioColor};font-weight:bold;">${st.ratio}%</span>${st.targetRate ? `<br><span style="font-size:9px;color:#888;">목표 ${st.targetRate}%</span>` : ""}`;
 
       const fEc = window.formatEc || ((v) => (v != null && v !== "" && !isNaN(v) ? parseFloat(v).toFixed(2) : "-"));
