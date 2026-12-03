@@ -580,6 +580,49 @@
     }
   }
 
+  // ==========================================================
+  // ✅ 배액기록 조회 (필요한 날짜 범위만 읽기 — Firestore 읽기량·속도 절약)
+  //    같은 페이지에서 같은 범위를 여러 번 부르면 한 번만 읽음 (fresh: true면 새로 읽기)
+  // ==========================================================
+  const drainRecordCache = new Map();
+
+  async function fetchDrainRecords({ from = "", to = "", zoneName = "", fresh = false } = {}) {
+    const key = `${from}|${to}|${zoneName}`;
+    if (!fresh && drainRecordCache.has(key)) return drainRecordCache.get(key);
+
+    const promise = (async () => {
+      const database = await initFirebaseIfNeeded();
+      if (!database) return [];
+      const fm = await importFirestoreModule();
+      const conds = [];
+      if (from) conds.push(fm.where("measureDate", ">=", from));
+      if (to) conds.push(fm.where("measureDate", "<=", to));
+      // 날짜 범위 + 구역은 복합 색인이 필요하므로, 범위가 있으면 구역은 받아온 뒤 거름
+      if (zoneName && !conds.length) conds.push(fm.where("zoneName", "==", zoneName));
+      const ref = fm.collection(database, "drain_records");
+      const snap = await fm.getDocs(conds.length ? fm.query(ref, ...conds) : ref);
+      let list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      if (zoneName && (from || to)) list = list.filter((r) => r.zoneName === zoneName);
+      return list;
+    })();
+
+    drainRecordCache.set(key, promise);
+    promise.catch(() => drainRecordCache.delete(key));
+    return promise;
+  }
+
+  function clearDrainRecordCache() {
+    drainRecordCache.clear();
+  }
+
+  // 오늘 기준 n일 전 날짜 (YYYY-MM-DD)
+  function daysAgoYmd(n) {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - n);
+    return toLocalYmd(d);
+  }
+
   // 🔐 보안 API 서버 호출 (로그인 토큰 자동 첨부)
   async function apiCall(path, body = {}, { auth = true } = {}) {
     const headers = { "Content-Type": "application/json" };
@@ -986,6 +1029,9 @@
     initFirebaseIfNeeded,
     apiCall,
     signInWithServer,
+    fetchDrainRecords,
+    clearDrainRecordCache,
+    daysAgoYmd,
     getDocData,
     checkAuth,
     getRoleName,

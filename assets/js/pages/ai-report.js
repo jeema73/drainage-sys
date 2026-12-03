@@ -15,7 +15,10 @@
   let supplySettings = [];
   let aiList = [];
   let zoneList = [];
-  let allRecords = [];
+  // 선택한 기간의 배액기록만 읽기 (같은 기간은 한 번만 읽음)
+  function getRangeRecords(sDate, eDate) {
+    return window.fetchDrainRecords ? window.fetchDrainRecords({ from: sDate, to: eDate }) : Promise.resolve([]);
+  }
   let allList = [];
   let currentPage = 1;
   let gFarmData = null;
@@ -439,7 +442,7 @@ ${recent || "- 없음"}
     const sDate = document.getElementById("sDate").value;
     const eDate = document.getElementById("eDate").value;
     if (!sDate || !eDate) return;
-    const filtered = allRecords.filter(r => r.measureDate && r.measureDate >= sDate && r.measureDate <= eDate);
+    const filtered = await getRangeRecords(sDate, eDate);
     document.getElementById("totalCount").textContent = filtered.length + "건";
     const lineSet = new Set(filtered.map(r => r.line || r.lineNo || "V01"));
     const lineNames = [...lineSet].sort().join("·");
@@ -516,7 +519,7 @@ ${recent || "- 없음"}
     }
 
     try {
-      const records = allRecords.filter(r => r.measureDate && r.measureDate >= sDate && r.measureDate <= eDate);
+      const records = await getRangeRecords(sDate, eDate);
 
       let ok = 0, warn = 0, danger = 0;
       records.forEach(r => {
@@ -826,16 +829,14 @@ ${ROLE_PROMPTS[roleKey]}${userGuide ? `\n추가 역할 가이드: ${userGuide}` 
     const { collection, getDocs } = await getFs();
 
     try {
-      const [stdSnap, zoneSnap, recSnap, ssSnap] = await Promise.all([
+      const [stdSnap, zoneSnap, ssSnap] = await Promise.all([
         getDocs(collection(database, "supply_standards")),
         getDocs(collection(database, "zones")),
-        getDocs(collection(database, "drain_records")),
         getDocs(collection(database, "supply_settings")).catch(() => null)
       ]);
       standards = stdSnap.docs.map(d => d.data());
       supplySettings = ssSnap ? ssSnap.docs.map(d => ({ id: d.id, ...d.data() })) : [];
       zoneList = zoneSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-      allRecords = recSnap.docs.map(d => ({ id: d.id, ...d.data() }));
     } catch (e) {
       console.log("기준데이터 불러오기 오류:", e);
     }

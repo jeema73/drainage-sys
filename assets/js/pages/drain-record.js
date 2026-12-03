@@ -194,7 +194,6 @@
   async function loadRecords() {
     const database = await ensureDb();
     if (!database) return;
-    const { collection, getDocs } = await getFs();
 
     const sDate = document.getElementById("sDate").value;
     const eDate = document.getElementById("eDate").value;
@@ -202,13 +201,15 @@
     const appFilter = document.getElementById("approvedFilter").value;
 
     try {
-      const snap = await getDocs(collection(database, "drain_records"));
-      let list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      // 조회 기간만 읽기 (등록·수정 직후에도 최신값이 보이도록 항상 새로 읽음)
+      const [rangeList, recent] = await Promise.all([
+        window.fetchDrainRecords({ from: sDate, to: eDate, zoneName: zFilter, fresh: true }),
+        // 전일 공급횟수 자동입력용: 최근 14일
+        window.fetchDrainRecords({ from: window.daysAgoYmd(14), fresh: true })
+      ]);
+      let list = rangeList;
+      scanRecentEvents(recent);
 
-      scanRecentEvents(list);
-
-      if (sDate) list = list.filter((r) => r.measureDate >= sDate);
-      if (eDate) list = list.filter((r) => r.measureDate <= eDate);
       if (zFilter) list = list.filter((r) => r.zoneName === zFilter);
       if (appFilter !== "") {
         const isApp = appFilter === "true";

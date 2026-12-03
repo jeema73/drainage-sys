@@ -109,10 +109,8 @@
 
     const database = await ensureDb();
     if (!database) return;
-    const { collection, getDocs } = await getFs();
-
-    const snap = await getDocs(collection(database, "drain_records"));
-    const allRecords = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // 선택한 기간만 읽기 (인쇄는 항상 최신값으로)
+    const allRecords = await window.fetchDrainRecords({ from: sDate, to: eDate, fresh: true });
 
     recordList = allRecords.filter((r) => {
       if (!r || !r.measureDate) return false;

@@ -138,6 +138,13 @@
     }
   }
 
+  // ✅ 대시보드는 최근 30일 기록만 한 번 읽어 4개 영역이 같이 사용
+  const RECENT_DAYS = 30;
+  function getRecentRecords() {
+    if (!window.fetchDrainRecords) return Promise.resolve([]);
+    return window.fetchDrainRecords({ from: window.daysAgoYmd(RECENT_DAYS) });
+  }
+
   // ✅ 오늘의 배액현황 — 로컬 날짜로 오늘 비교
   async function loadDrainStats() {
     const database = await ensureDb();
@@ -145,10 +152,9 @@
     const fs = await getFs();
     try {
       const today = window.toLocalYmd ? window.toLocalYmd(new Date()) : new Date().toISOString().slice(0, 10);
-      const snap = await fs.getDocs(fs.collection(database, "drain_records"));
+      const recs = await getRecentRecords();
       let cnt = 0, ecS = 0, phS = 0, tS = 0, ecC = 0, phC = 0, tC = 0;
-      snap.forEach((d) => {
-        const r = d.data();
+      recs.forEach((r) => {
         if (r.measureDate === today) {
           cnt++;
           const ec = getVal(r, ["ec", "ecValue", "drainEc", "배액EC"]);
@@ -187,12 +193,11 @@
       weekAgo.setDate(weekAgo.getDate() - 6);
       const startDate = window.toLocalYmd ? window.toLocalYmd(weekAgo) : weekAgo.toISOString().slice(0, 10);
 
-      const snap = await fs.getDocs(fs.collection(database, "drain_records"));
+      const recs = await getRecentRecords();
       let ratioOk = 0, ratioWarn = 0, ratioDanger = 0;
       let ratioSum = 0, ratioCnt = 0;
 
-      snap.forEach((d) => {
-        const r = d.data();
+      recs.forEach((r) => {
         if (r.measureDate >= startDate) {
           const st = checkStatus(r);
           if (st.ratio != null) {
@@ -226,10 +231,9 @@
     if (!database) return;
     const fs = await getFs();
     try {
-      const snap = await fs.getDocs(fs.collection(database, "drain_records"));
+      const recs = await getRecentRecords();
       const byDate = {};
-      snap.forEach((d) => {
-        const r = d.data();
+      recs.forEach((r) => {
         const dt = r.measureDate;
         const line = r.line || "V01";
         if (!dt) return;
@@ -329,22 +333,29 @@
     if (!database) return;
     const fs = await getFs();
     try {
-      const [zonesSnap, recsSnap] = await Promise.all([
+      const [zonesSnap, recs] = await Promise.all([
         fs.getDocs(fs.collection(database, "zones")),
-        fs.getDocs(fs.collection(database, "drain_records"))
+        getRecentRecords()
       ]);
       const zones = zonesSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort(zoneCompare);
-      const recs = recsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
       const latestByZone = {};
-      recs.forEach((r) => {
+      const pickLatest = (r) => {
         const z = r.zoneName;
         if (!z) return;
         const key = `${r.measureDate} ${r.measureTime || ""}`;
         if (!latestByZone[z] || key > `${latestByZone[z].measureDate} ${latestByZone[z].measureTime || ""}`) {
           latestByZone[z] = r;
         }
-      });
+      };
+      recs.forEach(pickLatest);
+
+      // 최근 30일에 측정이 없는 구역만 그 구역 기록을 따로 조회해 최신값 찾기
+      const missing = zones.filter((z) => !latestByZone[z.zoneName]);
+      if (missing.length && window.fetchDrainRecords) {
+        const extra = await Promise.all(missing.map((z) => window.fetchDrainRecords({ zoneName: z.zoneName }).catch(() => [])));
+        extra.flat().forEach(pickLatest);
+      }
 
       let html = "";
       zones.forEach((z) => {

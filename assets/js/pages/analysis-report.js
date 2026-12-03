@@ -187,14 +187,10 @@
 
     const database = await ensureDb();
     if (!database) return;
-    const { collection, getDocs } = await getFs();
 
     try {
-      const snap = await getDocs(collection(database, "drain_records"));
-      let list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-
-      if (sDate) list = list.filter((r) => r.measureDate >= sDate);
-      if (eDate) list = list.filter((r) => r.measureDate <= eDate);
+      // 선택한 기간·구역만 읽기
+      let list = await window.fetchDrainRecords({ from: sDate, to: eDate, zoneName: zVal });
       if (zVal) list = list.filter((r) => r.zoneName === zVal);
 
       list.sort((a, b) => {
